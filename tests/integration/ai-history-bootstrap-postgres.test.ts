@@ -17,13 +17,11 @@ import { parseOpenRouterPayload } from "../../src/modules/ai/ai-registry";
 import { applyRegistryItems } from "../../src/modules/ai/ai-sync";
 import { testDatabase } from "../helpers/database";
 
-const dbUrl = process.env.TEST_SOURCE_DATABASE_URL;
 const ORIGIN = "https://monitor.example.test";
 const SECRET = "test-session-secret-0123456789abcdef";
 
 test(
   "AI history bootstrap PG16: seed apply, idempotency, manual edit/unpublish protection, dedupe with discovery/registry, and resumable backfill",
-  { skip: !dbUrl },
   async (t) => {
     const db = await testDatabase();
     t.after(db.close);

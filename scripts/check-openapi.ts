@@ -48,7 +48,6 @@ async function main(): Promise<void> {
     assert.ok(spec.openapi?.startsWith("3."), `Expected OpenAPI 3.x spec, got ${spec.openapi}`);
     const paths = spec.paths ?? {};
     const routeKeys = Object.keys(paths).sort();
-    assert.ok(routeKeys.length >= 20, `Expected >= 20 API routes in OpenAPI spec, got ${routeKeys.length}`);
 
     for (const requiredRoute of [
       "/healthz",

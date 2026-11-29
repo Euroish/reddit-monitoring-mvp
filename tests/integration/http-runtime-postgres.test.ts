@@ -12,7 +12,7 @@ import { batchItem } from "../helpers/content-batch-fixtures";
 import { testDatabase } from "../helpers/database";
 
 const origin = "http://stage.test";
-test("Stage 1: strict HTTP, collect idempotency, shutdown resume, truncation, no-op replay and export limits", async t => {
+test("HTTP collection validates input, resumes after shutdown, fences replay, and enforces export limits", async t => {
   const db = await testDatabase();
   t.after(db.close);
   await bootstrapOwner(db.pool, "fixture-password-123", "owner@example.test");

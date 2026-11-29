@@ -80,7 +80,7 @@ function makeMockKaix(onCall?: () => void): ContentProvider {
   };
 }
 
-test("Stage 3 auto-schedule: 168h cadence, viewer entitlements, pre-dispatch revocation, cumulative daily budget & due-only billing", async (t) => {
+test("monitor scheduling respects cadence, revocation, daily budget and due-only billing", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
 
@@ -217,7 +217,7 @@ test("Stage 3 auto-schedule: 168h cadence, viewer entitlements, pre-dispatch rev
   });
   assert.equal(secondRes.statusCode, 403);
 
-  // 2. Due-only shared-source attribution (RB19) + Cumulative monitor budget (AUD-03):
+  // 2. Shared-source dispatch charges only an eligible due monitor:
   // Owner creates a second monitor sharing "shared topic stage3" at 24h, mark ownerMonitor NOT due yet (+20h), leave vMon DUE now!
   const oSharedRes = await app.inject({
     method: "POST", url: "/v1/intelligence/monitors", headers: ownerHeaders,
@@ -294,7 +294,7 @@ test("Stage 3 auto-schedule: 168h cadence, viewer entitlements, pre-dispatch rev
   const revJobRow = (await db.pool.query("SELECT status FROM source_collection_job WHERE id=$1", [revJobId])).rows[0];
   assert.equal(revJobRow.status, "cancelled");
 
-  // 4. AUD-03 cumulative daily budget across manual /collect + estimate + scheduled dispatch
+  // 4. Manual collection, estimate and scheduled dispatch share the daily budget
   const capMonRes = await app.inject({
     method: "POST", url: "/v1/intelligence/monitors", headers: ownerHeaders,
     payload: {

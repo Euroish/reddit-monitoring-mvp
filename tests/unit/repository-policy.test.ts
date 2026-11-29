@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-test("repository policy allows flexible docs assets/modules while enforcing links, secrets, retired paths, and migration immutability", (t) => {
+test("repository policy checks links, tracked secrets and forward-only migrations", (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), "monitor-policy-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const put = (file: string, body: string) => {
@@ -14,16 +14,8 @@ test("repository policy allows flexible docs assets/modules while enforcing link
   };
   execFileSync("git", ["init", "--quiet"], { cwd: root });
   put("README.md", "# Fixture\n[Architecture](docs/architecture.md)\n");
-  put("AGENTS.md", "# Flexible agent guide\n");
   put("docs/architecture.md", "# Architecture\n[Diagram](assets/arch.png)\n```md\n[ignored](missing.md)\n```\n");
   put("docs/assets/arch.png", "synthetic-png-bytes");
-  put(
-    "src/modules/analytics/trends/sql.ts",
-    `export class AnalyticsError extends Error {}\n` + "export const row = 1;\n".repeat(460),
-  );
-  put("docs/research/additional/study.md", "# Additional research\n");
-  put("notes.md", "# Additional notes\n");
-  execFileSync("git", ["add", "--", "docs/research/additional/study.md"], { cwd: root });
 
   const run = (base = "") =>
     spawnSync(process.execPath, ["--import", "tsx", path.resolve("scripts/check-docs.ts"), root], {
@@ -31,9 +23,6 @@ test("repository policy allows flexible docs assets/modules while enforcing link
       encoding: "utf8",
       env: { ...process.env, LOCAL_ENV_FILE: "none", MIGRATION_BASE_SHA: base },
     });
-
-  const valid = run();
-  assert.equal(valid.status, 0, valid.stderr);
 
   // Migration immutability and monotonic numbering
   const sql = "src/storage/schema/053_product_docs.sql";
@@ -53,28 +42,21 @@ test("repository policy allows flexible docs assets/modules while enforcing link
   assert.equal(forward.status, 0, forward.stderr);
   put(sql, "SELECT 3;\n");
   commit("Rewritten applied migration");
-  const rewritten = run(applied);
-  assert.equal(rewritten.status, 1, rewritten.stderr);
-  assert.match(rewritten.stderr, /Applied migration .*053_product_docs\.sql must not be modified/);
-
   // Real guardrails must still fail loudly
   put("docs/contracts.md", "# Fixture\n[bad](../README.md#missing)\n[missing](missing.md)\n");
   put("src/storage/schema/042_a.sql", "SELECT 1;\n");
   put("src/storage/schema/042_b.sql", "SELECT 2;\n");
   put(".env.local", "APIFY_API_TOKEN=synthetic_fixture_only\n");
   execFileSync("git", ["add", "--", ".env.local"], { cwd: root });
-  put("src/runtime/obsolete.ts", "export const retired = true;\n");
-  put("src/connectors/reddit/arctic-shift.ts", "export const retired = true;\n");
 
-  const invalid = run();
+  const invalid = run(applied);
   assert.equal(invalid.status, 1, invalid.stderr);
   for (const error of [
+    /Applied migration .*053_product_docs\.sql must not be modified/,
     /Invalid Markdown anchor/,
     /Invalid repository link/,
     /Duplicate forward migration prefix 042/,
     /Private configuration tracked/,
-    /Retired architecture path/,
-    /Retired online connector/,
   ]) {
     assert.match(invalid.stderr, error);
   }

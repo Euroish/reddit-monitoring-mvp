@@ -40,6 +40,10 @@ test("filter compiler intersects source scopes within one EXISTS and escapes LIK
     /controls/,
   );
   assert.throws(() => decodeCursor("invalid", "scope"), /Invalid cursor/);
+  const otherScopeCursor = Buffer.from(JSON.stringify({
+    signature: "other", id: "00000000-0000-0000-0000-000000000001", time: null,
+  })).toString("base64url");
+  assert.throws(() => decodeCursor(otherScopeCursor, "scope"), { statusCode: 409 });
 });
 
 test("CSV treats formula prefixes and quotes as data", () => {

@@ -10,7 +10,6 @@ import { archiveLowValueCandidates, rollbackAiEvent, runOfficialEventDiscovery }
 import { runDueAiSyncSources } from "../../src/modules/ai/ai-scheduler";
 import { extractWithOptionalLlm } from "../../src/modules/ai/ai-llm";
 
-const dbUrl = process.env.TEST_SOURCE_DATABASE_URL;
 const ORIGIN = "https://monitor.example.test";
 const SECRET = "test-session-secret-0123456789abcdef";
 
@@ -22,7 +21,6 @@ function extractCookie(res: { headers: Record<string, unknown> }): string {
 
 test(
   "AI release intelligence PG16 integration: sync diff, RBAC, revision lock, publish/unpublish, publicRead gate",
-  { skip: !dbUrl },
   async (t) => {
     const db = await testDatabase();
     t.after(db.close);
@@ -301,9 +299,11 @@ test(
         return c.rows[0].id;
       };
 
-      await insertContent("auto-1", "Introducing Claude Sonnet 4.5", "https://www.anthropic.com/news/claude-sonnet-4-5", "2026-11-20T12:00:00Z");
+      // Discovery filters on source publication time, so fixtures must stay inside its lookback.
+      const recentPublication = new Date(Date.now() - 60 * 60_000).toISOString();
+      await insertContent("auto-1", "Introducing Claude Sonnet 4.5", "https://www.anthropic.com/news/claude-sonnet-4-5", recentPublication);
       await insertContent("auto-nodate", "Introducing Claude Haiku 4.5", "https://www.anthropic.com/news/claude-haiku-4-5", null);
-      await insertContent("auto-unofficial", "Introducing Claude 5 Rumor", "https://random-blog.example.com/claude-5", "2026-11-20T12:00:00Z");
+      await insertContent("auto-unofficial", "Introducing Claude 5 Rumor", "https://random-blog.example.com/claude-5", recentPublication);
 
       // Shadow run first (vendor auto_publish_enabled defaults to FALSE)
       const shadow = await runOfficialEventDiscovery(pool, { shadowMode: false, lookbackHours: 168 });
@@ -336,7 +336,7 @@ test(
       };
       const autoEv = autoEvents.items.find((e) => e.title === "Introducing Claude Sonnet 4.5");
       assert.ok(autoEv);
-      assert.equal(autoEv.eventDate, "2026-11-20");
+      assert.equal(autoEv.eventDate, recentPublication.slice(0, 10));
 
       // Rollback auto-published event -> hidden immediately + audit/alert created
       const rb = await rollbackAiEvent(pool, autoEv.id, "Test rollback");
@@ -427,7 +427,7 @@ test(
       });
       assert.equal(opsSummary.statusCode, 200);
 
-      // AUD-19: Admin event CRUD (list all visibilities + search + create + update + delete)
+      // Admin event CRUD (list all visibilities + search + create + update + delete)
       const createdEv = await app.inject({
         method: "POST",
         url: "/v1/admin/ai/events",
@@ -437,7 +437,7 @@ test(
           eventType: "model_release",
           eventStatus: "released",
           publicationStatus: "unpublished",
-          title: "Stage 1 Draft Release",
+          title: "Unreviewed Draft Release",
           eventDate: "2026-11-24",
           datePrecision: "day",
           summaryZh: "中文摘要测试",
@@ -448,7 +448,7 @@ test(
 
       const listAdminEv = await app.inject({
         method: "GET",
-        url: "/v1/admin/ai/events?visibility=unpublished&q=Stage%201%20Draft",
+        url: "/v1/admin/ai/events?visibility=unpublished&q=Unreviewed%20Draft",
         headers: { cookie: ownerCookie },
       });
       assert.equal(listAdminEv.statusCode, 200, listAdminEv.body);
@@ -460,7 +460,7 @@ test(
         method: "PATCH",
         url: `/v1/admin/ai/events/${evId}`,
         headers: { cookie: ownerCookie, origin: ORIGIN },
-        payload: { title: "Stage 1 Published Release", visibility: "published" },
+        payload: { title: "Reviewed Published Release", visibility: "published" },
       });
       assert.equal(patchedEv.statusCode, 200, patchedEv.body);
       assert.equal((patchedEv.json() as { visibility: string }).visibility, "published");
@@ -473,7 +473,7 @@ test(
       assert.equal(deletedEv.statusCode, 200, deletedEv.body);
       assert.equal((deletedEv.json() as { deleted: boolean }).deleted, true);
 
-      // AUD-20: Registry source PATCH (enable/cadence/clearCircuit) & encrypted AI credentials
+      // Registry source PATCH (enable/cadence/clearCircuit) & encrypted AI credentials
       const patchReg = await app.inject({
         method: "PATCH",
         url: "/v1/admin/ai/sources/openrouter",

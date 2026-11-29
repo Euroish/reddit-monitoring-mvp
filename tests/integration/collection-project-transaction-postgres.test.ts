@@ -10,7 +10,7 @@ import { webSource } from "../../src/connectors/web/sources";
 import { transaction } from "../../src/storage/db";
 import { testDatabase } from "../helpers/database";
 
-test("PG16 main + V2: transactional project attachment, isolated post-commit failure, batch deltas and source history", async (t) => {
+test("PG16 collection commits project batches atomically and never replays after a post-commit failure", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
   await bootstrapOwner(db.pool, "fixture-password-123", "owner@example.test");

@@ -89,7 +89,7 @@ function makePost(
   };
 }
 
-test("PG16 X01 content/feed/intelligence isolation across private batches and A08 disabled monitor collect guard", async (t) => {
+test("content, feed and monitor reads isolate private batches; paused monitors reject new collects", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
   await bootstrapOwner(db.pool, "fixture-password-123", "owner@example.test");
@@ -615,7 +615,7 @@ test("PG16 X01 content/feed/intelligence isolation across private batches and A0
     assert.deepEqual(list, []);
   }
 
-  // 4. A08: Disabled monitor rejects new collect atomically while preserving Q-A05 revision check & historical replays
+  // 4. Disabled monitors reject new collect atomically while preserving revision checks and historical replays
   const collectPayload = { lookbackHours: 24, limitPerSource: 20, includeComments: false };
   const initialCollect = await app.inject({
     method: "POST",
@@ -645,7 +645,7 @@ test("PG16 X01 content/feed/intelligence isolation across private batches and A0
   assert.equal(newCollectDisabled.statusCode, 409, newCollectDisabled.body);
   assert.match(newCollectDisabled.json().error.message, /disabled/i);
 
-  // Old key from revision 1 still enforces Q-A05 revision mismatch (409) with 0 new jobs
+  // A key from revision 1 still enforces the revision mismatch (409) with 0 new jobs
   const replayCrossRev = await app.inject({
     method: "POST",
     url: `/v1/intelligence/monitors/${monitorBId}/collect`,

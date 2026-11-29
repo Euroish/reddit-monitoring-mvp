@@ -55,7 +55,7 @@ function makeMockKaix(enabled: boolean, onCollect?: (target: Record<string, unkn
             kind: "post",
             externalId: postId,
             title: `Collected ${req.source.label}`,
-            text: "On-demand sample content for stage 2 verification.",
+            text: "On-demand sample content.",
             url: `https://reddit.com/r/machinelearning/comments/${postId}`,
             language: "en",
             author: null,
@@ -86,7 +86,7 @@ function makeMockKaix(enabled: boolean, onCollect?: (target: Record<string, unkn
   };
 }
 
-test("Stage 2 one-off research loop: on-demand targets, queryHints, diagnostics, visibility, publish/fork/move/discard, export", async (t) => {
+test("on-demand collection preserves project and batch visibility through publish, fork, move, discard and export", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
 
@@ -178,7 +178,7 @@ test("Stage 2 one-off research loop: on-demand targets, queryHints, diagnostics,
   });
   assert.equal(putPro.statusCode, 200, putPro.body);
 
-  // 1. Default visibility = 'private' even for owner-created projects (AUD-09)
+  // 1. Owner-created projects default to private
   const ownerPrivateRes = await app.inject({
     method: "POST",
     url: "/v1/projects",
@@ -285,7 +285,7 @@ test("Stage 2 one-off research loop: on-demand targets, queryHints, diagnostics,
     "INSERT INTO monitor_project_batch(project_id,batch_id,status) VALUES($1,$2,'disabled')",
     [projA2.id, batchId],
   );
-  // 4. Atomic Move batch from projA1 -> projA2 (AUD-11)
+  // 4. Move a batch between projects atomically
   const moveRes = await app.inject({
     method: "POST",
     url: `/v1/projects/${projA1.id}/batches/${batchId}/move`,
@@ -304,7 +304,7 @@ test("Stage 2 one-off research loop: on-demand targets, queryHints, diagnostics,
     assert.equal(membership.status, "disabled");
   });
 
-  // 5. Private Batch Soft-Discard removes from projects & hides from /v1/batches; Shared cannot be discarded (AUD-11)
+  // 5. Discard hides a private batch from projects and listings; shared batches cannot be discarded
   const delBatch = await app.inject({
     method: "DELETE", url: `/v1/batches/${batchId}`, headers: viewerAHeaders,
   });
@@ -327,7 +327,7 @@ test("Stage 2 one-off research loop: on-demand targets, queryHints, diagnostics,
     }
   });
 
-  // 6. Owner creates a shared source_filter project -> Viewer A forks it at 0 API cost (AUD-08)
+  // 6. Viewer forks a shared source-filter project without an upstream call
   const sharedFilterRes = await app.inject({
     method: "POST",
     url: "/v1/projects",

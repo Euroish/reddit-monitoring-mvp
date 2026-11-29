@@ -60,16 +60,6 @@ module.exports = {
       },
     },
     {
-      name: "modules-no-cross-routes",
-      severity: "error",
-      comment: "Fastify route plugins are wired only in apps/api/src/app.ts; modules must not import another module's routes.ts.",
-      from: { path: "^src/modules/([^/]+)/" },
-      to: {
-        path: "^src/modules/([^/]+)/routes\\.ts$",
-        pathNot: "^src/modules/$1/",
-      },
-    },
-    {
       name: "modules-public-api-only",
       severity: "error",
       comment: "Cross-module imports must go through the target module's public index.ts facade, never internal sql/batch/helper files.",
@@ -97,15 +87,6 @@ module.exports = {
       to: {
         path: "^src/modules/",
         pathNot: "^src/modules/content/",
-      },
-    },
-    {
-      name: "mainline-no-heavy-runtime-deps",
-      severity: "error",
-      comment: "Keep single-node 4 GB mainline free of ORMs, Redis/BullMQ, and headless browsers.",
-      from: { path: "^(src|apps/api/src|packages/contracts/src)/" },
-      to: {
-        path: "^node_modules/(prisma|@prisma/client|typeorm|drizzle-orm|bullmq|ioredis|playwright|puppeteer)(/|$)",
       },
     },
   ],

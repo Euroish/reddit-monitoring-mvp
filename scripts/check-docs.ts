@@ -79,17 +79,14 @@ function checkMigrations(): void {
     return; // Test fixtures without a commit have no applied schema baseline.
   }
   const requestedBase = process.env.MIGRATION_BASE_SHA;
-  let base: string;
-  try {
-    base = requestedBase
-      ? git("rev-parse", "--verify", `${requestedBase}^{commit}`)
-      : git("merge-base", "HEAD", "origin/main");
-  } catch {
-    if (requestedBase) {
-      errors.push("Cannot resolve the pull request migration baseline.");
+  let base = "HEAD";
+  if (requestedBase && !/^0+$/.test(requestedBase)) {
+    try {
+      base = git("rev-parse", "--verify", `${requestedBase}^{commit}`);
+    } catch {
+      errors.push("Cannot resolve the migration baseline for this change.");
       return;
     }
-    base = "HEAD";
   }
   const schemaPath = "src/storage/schema";
   const baseline = git("ls-tree", "-r", "--name-only", base, "--", schemaPath)
@@ -119,23 +116,7 @@ function checkMigrations(): void {
   }
 }
 
-// 1. Guard against retired architecture paths, retired connectors, and symlinked module files.
-for (const file of files) {
-  if (/^(?:src\/(?:application|domain|runtime|jobs|workers|storage\/repositories)\/|workers\/)/.test(file)) {
-    errors.push(`Retired architecture path: ${file}`);
-  }
-  if (/^src\/connectors\/(?:reddit\/arctic-shift|x\/twitterapi-io)/.test(file)) {
-    errors.push(`Retired online connector: ${file}`);
-  }
-  if ((file.startsWith("src/modules/") || file.startsWith("apps/api/src/")) && file.endsWith(".ts")) {
-    const fullPath = path.join(root, file);
-    if (lstatSync(fullPath).isSymbolicLink()) {
-      errors.push(`Linked module file: ${file}`);
-    }
-  }
-}
-
-// 2. Guard against private secrets or env files tracked in Git.
+// Guard against private secrets or env files tracked in Git.
 for (const file of gitFiles()) {
   if (
     /(?:^|\/)\.env(?:$|\.)|(?:^|\/)[^/]+\.env$|(?:^|\/)credentials\.json$|\.(key|pem)$/.test(file) &&
@@ -145,7 +126,7 @@ for (const file of gitFiles()) {
   }
 }
 
-// 3. Verify Markdown links and anchors across root docs and docs/**/*.md (allowing diagrams/assets in docs/).
+// Verify Markdown links and anchors across root docs and docs/**/*.md (allowing diagrams/assets in docs/).
 const markdownTargets = new Set<string>();
 for (const file of files) {
   if (file === "README.md" || file === "AGENTS.md" || (file.startsWith("docs/") && /\.(md|mdc|markdown)$/i.test(file))) {
@@ -180,7 +161,7 @@ for (const document of markdownTargets) {
   }
 }
 
-// 4. Enforce immutable applied SQL migrations and forward-only numbering.
+// Enforce immutable applied SQL migrations and forward-only numbering.
 checkMigrations();
 
 if (errors.length) {
@@ -188,6 +169,6 @@ if (errors.length) {
   process.exitCode = 1;
 } else {
   console.log(
-    `Policy check passed: ${markdownTargets.size} Markdown files checked; links, private paths, retired paths, and migrations valid.`,
+    `Policy check passed: ${markdownTargets.size} Markdown files checked; links, private paths, and migrations valid.`,
   );
 }

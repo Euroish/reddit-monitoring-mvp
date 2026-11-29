@@ -43,7 +43,7 @@ test("PG16 forward migration failure rolls back DDL/ledger, 050 drops legacy sch
     await db.pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")
   ).rows.map((r) => r.tablename);
   // Verify core post-050..058 tables exist and retired legacy tables never return.
-  // Table count is intentionally uncapped; schema safety is enforced via immutable migrations + Squawk + CODEOWNERS.
+  // Schema safety is checked by migration history and PG16 behavior, not a table-count cap.
   assert.ok(tables.includes("app_auth_challenge"));
   assert.ok(tables.includes("app_auth_mfa"));
   assert.ok(tables.includes("app_auth_mfa_login"));
@@ -130,8 +130,8 @@ test("PG16 upgrades applied 058 to the immutable batch migrations and safely rer
   assert.equal((await db.pool.query("SELECT to_regclass('idx_monitor_project_batch_project_status') IS NOT NULL AS exists")).rows[0].exists, true);
 });
 
-test("PG16 upgrades main 060 to V2 without changing historical checksums or batch/project state", async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), "monitor-v2-main060-"));
+test("PG16 upgrades from schema 060 without changing historical checksums or batch/project state", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "monitor-schema060-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const schema = join(process.cwd(), "src/storage/schema");
   const baseline = (await readdir(schema)).filter(file => /^\d{3}_.+\.sql$/.test(file) && Number(file.slice(0, 3)) <= 60);

@@ -19,7 +19,7 @@ function fixtureCode(seed: Buffer, step: number) {
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-test("P0 foundations: domain/lane consistency, MFA on budget writes, configurable global ceiling, dispatch cancel, and legacy source reconciliation", async (t) => {
+test("source and budget controls enforce MFA, global limits and cancellation before paid dispatch", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
 
@@ -69,7 +69,7 @@ test("P0 foundations: domain/lane consistency, MFA on budget writes, configurabl
   assert.equal(mfaRes.statusCode, 200);
   const ownerCookie = mfaRes.headers["set-cookie"]!.toString().split(";")[0];
 
-  // 1. AUD-01: Domain/lane validation on create and patch
+  // 1. Domain/lane validation on create and patch
   const badFeedLane = await app.inject({
     method: "POST",
     url: "/v1/sources",
@@ -102,7 +102,7 @@ test("P0 foundations: domain/lane consistency, MFA on budget writes, configurabl
   });
   assert.equal(badResearchLane.statusCode, 422);
 
-  // 2. AUD-15 / AUD-14: Budget writes require recent MFA; configurable global ceiling enforces dispatch
+  // 2. Budget writes require recent MFA; configurable global ceiling enforces dispatch
   await db.pool.query("UPDATE app_session SET mfa_step_up_at = NOW() - interval '6 minutes' WHERE user_id = $1", [ownerId]);
   const staleMfaBudget = await app.inject({
     method: "PUT",
@@ -197,14 +197,14 @@ test("P0 foundations: domain/lane consistency, MFA on budget writes, configurabl
     "Waiting for system social budget",
   );
 
-  // 3. AUD-04 (SEC04): Blocked/paused source cancels queued job at dispatch before any charge
+  // 3. Blocked/paused source cancels queued job at dispatch before any charge
   await db.pool.query("UPDATE collection_source SET automatic_collection_blocked=true WHERE id=$1", [srcId]);
   // Simulate a job that was already claimed or ready while source became blocked -> workOnce skips/cancels with 0 charges
   await db.pool.query("UPDATE source_collection_job SET next_run_at=now(), error=NULL WHERE id=$1", [jobId]);
   assert.equal(await workOnce(db.pool, [kaix]), false);
   await db.pool.query("UPDATE collection_source SET automatic_collection_blocked=false WHERE id=$1", [srcId]);
 
-  // 4. AUD-04 (X04): Legacy monitor_managed=false inspection & pause_schedule reconciliation
+  // 4. Inspect and reconcile existing unmanaged monitor sources
   const legacyList = await app.inject({
     method: "GET",
     url: "/v1/intelligence/admin/legacy-sources",
@@ -227,7 +227,7 @@ test("P0 foundations: domain/lane consistency, MFA on budget writes, configurabl
   assert.equal(srcAfter.rows[0].schedule.enabled, false);
   assert.equal(srcAfter.rows[0].next_due_at, null);
 
-  // Non-scheduled unmanaged monitor_only research source still appears in legacy-sources audit (AUD-04)
+  // Non-scheduled unmanaged monitor_only research source still appears in legacy-sources audit
   const legacyAfter = await app.inject({
     method: "GET",
     url: "/v1/intelligence/admin/legacy-sources",
@@ -239,7 +239,7 @@ test("P0 foundations: domain/lane consistency, MFA on budget writes, configurabl
   assert.equal(unscheduledLegacy.classification, "unclassified");
   assert.equal(unscheduledLegacy.scheduleEnabled, false);
 
-  // 5. AUD-05: Archived feed recovery & batch-update + qualityGrade filter
+  // 5. Archived feed recovery & batch-update + qualityGrade filter
   const feedRes = await app.inject({
     method: "POST",
     url: "/v1/sources",
@@ -292,7 +292,7 @@ test("P0 foundations: domain/lane consistency, MFA on budget writes, configurabl
     s.id === feedId && s.feedLane === "release" && s.qualityGrade === "S"));
 });
 
-test("Stage 2 ops control: global monitor summary, pause/resume/refresh_rollups MFA, feed summary & prune", async (t) => {
+test("operator summaries, monitor reconciliation and feed pruning enforce access policy", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
 

@@ -21,7 +21,7 @@ async function loginAs(
   return { origin, cookie: res.headers["set-cookie"]!.toString().split(";")[0] };
 }
 
-test("PG16 research workbench: scope, L1 deduplication, L2 Jaccard + cache, and L3 async tasks + evidence drilldown", async (t) => {
+test("project analysis scopes and deduplicates batches, caches comparisons, and exposes task evidence", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
   await bootstrapOwner(db.pool, "fixture-password-123", "owner@research.test");
@@ -97,7 +97,7 @@ test("PG16 research workbench: scope, L1 deduplication, L2 Jaccard + cache, and 
     },
   });
 
-  // Seed §5.12 B dataset across Batch A1 (3 items), Batch A2 (1 item), Batch B1 (2 items sharing c1 across targets)
+  // Five distinct items across three batches, with one item shared across targets.
   const ingA1 = await app.inject({
     method: "POST",
     url: `/v1/sources/${srcA}/ingest`,
@@ -159,17 +159,33 @@ test("PG16 research workbench: scope, L1 deduplication, L2 Jaccard + cache, and 
     assert.equal(att.statusCode, 200, att.body);
   }
 
-  // L1 deduplication check (total=5, overlap=1)
-  const l1Res = await app.inject({
-    method: "POST",
-    url: `/v1/projects/${projectId}/research/l1`,
-    headers: ownerHeaders,
-    payload: { lang: "zh" },
+  const l1Url = `/v1/projects/${projectId}/research/l1`;
+  assert.equal((await app.inject({ method: "POST", url: l1Url, headers: { origin }, payload: {} })).statusCode, 401);
+  assert.equal((await app.inject({ url: `/v1/projects/${projectId}/research/scope` })).statusCode, 401);
+  const overview = async (batchIds: string[]) => {
+    const res = await app.inject({ method: "POST", url: l1Url, headers: ownerHeaders, payload: { batchIds, lang: "zh" } });
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json<{
+      analyses: {
+        scale: { data: { deduplicatedContentCount: number; multiTargetOverlapCount: number; postsCount: number; commentsCount: number } };
+        keywords: { data: { rows: Array<{ label: string; contentCount: number; overlapCount: number }> } };
+      };
+    }>().analyses;
+  };
+  const fullSelection = [bA1, bA2, bB1];
+  const [full, concurrent] = await Promise.all([overview(fullSelection), overview(fullSelection)]);
+  assert.deepEqual(full.scale.data, concurrent.scale.data);
+  const { deduplicatedContentCount, multiTargetOverlapCount, postsCount, commentsCount } = full.scale.data;
+  assert.deepEqual({ deduplicatedContentCount, multiTargetOverlapCount, postsCount, commentsCount }, {
+    deduplicatedContentCount: 5, multiTargetOverlapCount: 1, postsCount: 3, commentsCount: 2,
   });
-  assert.equal(l1Res.statusCode, 200, l1Res.body);
-  const l1Body = l1Res.json() as { analyses: { scale: { data: { deduplicatedContentCount: number; multiTargetOverlapCount: number } } } };
-  assert.equal(l1Body.analyses.scale.data.deduplicatedContentCount, 5);
-  assert.equal(l1Body.analyses.scale.data.multiTargetOverlapCount, 1);
+  for (const [label, count] of [["Keyword A", 4], ["Keyword B", 2]] as const) {
+    const keyword = full.keywords.data.rows.find(row => row.label === label);
+    assert.equal(keyword?.contentCount, count);
+    assert.equal(keyword?.overlapCount, 1);
+  }
+  assert.equal((await overview([bA1, bB1])).scale.data.deduplicatedContentCount, 4);
+  assert.equal((await overview([])).scale.data.deduplicatedContentCount, 0);
 
   // L2 comparison + PG16 cache hit check + Jaccard 20%
   const l2First = await app.inject({

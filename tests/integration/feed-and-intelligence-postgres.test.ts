@@ -163,7 +163,7 @@ function makeRedditBatchItem(
   };
 }
 
-test("PG16 V2 end-to-end: 061-064 schemas, enricher monotonicity, DELETE source, feed anti-repeat, and intelligence rollups", async (t) => {
+test("content enrichment, source removal, feed anti-repeat and monitor rollups preserve evidence", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
   await bootstrapOwner(db.pool, "fixture-password-123", "owner@example.test");
