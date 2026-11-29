@@ -18,7 +18,7 @@ curl.exe -kfsS https://localhost:8443/readyz
 
 上面使用 CPU 配置。NVIDIA 容器可用时，将 `-f deploy/local-gpu.compose.yml` 附在 CPU overlay 后，安装 GPU 推理后端并启用探测。使用相同项目名会更新该开发栈，调整环境前核对目标及其数据库卷。代理端口默认根据环境文件设置，完整配置另将 PG 绑定为 `127.0.0.1:55440`，可用 `LOCAL_POSTGRES_PORT` 调整。网页 API 使用 `/api/v1/*`，代理到 Fastify 的 `/v1/*`。
 
-归档来源注册、权限、模型、CPU/GPU 配置和回退见 [R4 操作](r4-archive.md)。现有 `output/docker-v2/` 是该工作站旧联调记录及当前可复用运行入口，保持原卷、端口与私有配置。新的仓库配置使用独立项目，按需显式迁移数据。需要真实 LLM 时从私有环境提供 `REPORT_LLM_BASE_URL`、`REPORT_LLM_API_KEY` 和模型名。外部采集需要显式启用、受限配额与来源授权。
+归档来源注册、权限、模型、CPU/GPU 配置和回退见 [R4 操作](r4-archive.md)。现有 `output/docker-v2/` 是该工作站旧联调记录及当前可复用运行入口，保持原卷、端口与私有配置。新的仓库配置使用独立项目，按需显式迁移数据。智能报告 LLM 支持管理员在「运维管理 → AI 模型服务」（`/sources?tab=models`）中加密配置并即时生效（优先级：已启用数据库配置 → 完整部署环境变量 `REPORT_LLM_*` → 纯数据模式；停用后强制纯数据模式，不回退环境变量）。外部采集需要显式启用、受限配额与来源授权。
 
 ### 源码开发
 

@@ -319,11 +319,22 @@ export async function buildApp(options: {
   options.onArchiveRuntime?.(archiveRuntime);
   const aiVault = options.aiCredentialVault ?? createAiCredentialVault(options.pool, options.sessionSecret);
   await registerAiModule(app, options.pool, readCollectionWorkerHealth, aiVault);
+  const resolveReportLlm = async () => {
+    await aiVault.ensureLoaded();
+    const resolved = aiVault.resolve("report_llm");
+    return {
+      source: resolved.source,
+      enabled: resolved.enabled,
+      baseUrl: resolved.config.apiUrl,
+      apiKey: resolved.apiKey,
+      model: resolved.config.model,
+    };
+  };
   await registerProjectsModule(app, options.pool, providers);
   await registerWorkspaceModule(app, options.pool, contentVisibility);
   await registerFeedModule(app, options.pool, contentVisibility);
   await registerIntelligenceModule(app, options.pool, providers, assertProjectWritable);
-  await registerReportsModule(app, { pool: options.pool, archiveRuntime, providers });
+  await registerReportsModule(app, { pool: options.pool, archiveRuntime, providers, resolveReportLlm });
 
   app.get(
     "/v1/openapi.json",

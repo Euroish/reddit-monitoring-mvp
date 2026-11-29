@@ -34,6 +34,7 @@ import { CollectionJobsView } from '../components/CollectionJobsView';
 import { LegacySourcesPanel } from '../components/LegacySourcesPanel';
 import { OpsControlView } from '../components/OpsControlView';
 import { ProviderCredentialsTab } from '../components/ProviderCredentialsTab';
+import { AiModelServicePanel } from '../components/ai/AiModelServicePanel';
 import { QuotasManagementView } from '../components/QuotasManagementView';
 import { R4ArchivePanel } from '../components/R4ArchivePanel';
 import { SourceJobHistory } from '../components/SourceDomainOverview';
@@ -100,7 +101,7 @@ export function SourcesPage({
   const domainFilter: 'all' | 'research' | 'feed' =
     routeDomain === 'research' || routeDomain === 'feed' ? routeDomain : 'all';
   const tab =
-    urlTab === 'budgets' || urlTab === 'jobs' || ((urlTab === 'providers' || urlTab === 'ops') && canWrite)
+    urlTab === 'budgets' || urlTab === 'jobs' || ((urlTab === 'providers' || urlTab === 'models' || urlTab === 'ops') && canWrite)
       ? urlTab
       : 'sources';
   const credentialsQuery = useProviderCredentialsQuery(canWrite && (tab === 'sources' || tab === 'providers'));
@@ -112,13 +113,15 @@ export function SourcesPage({
         ? (canWrite ? t('Quotas & Plan Policies', '渠道配额与套餐策略') : t('My Collection Quota', '我的采集配额'))
         : tab === 'providers'
           ? t('Provider API Keys', '第三方采集密钥')
-          : tab === 'ops'
-            ? t('Automation & Rollup Ops', '全站监测、水合与信息流运维总控')
-            : domainFilter === 'feed'
-            ? t('Feed Sources', '资讯信息流源')
-            : domainFilter === 'research'
-              ? t('Research Sources', '研究采集源')
-              : t('Sources', '来源列表');
+          : tab === 'models'
+            ? t('AI Model Services', 'AI 模型服务')
+            : tab === 'ops'
+              ? t('Automation & Rollup Ops', '全站监测、水合与信息流运维总控')
+              : domainFilter === 'feed'
+              ? t('Feed Sources', '资讯信息流源')
+              : domainFilter === 'research'
+                ? t('Research Sources', '研究采集源')
+                : t('Sources', '来源列表');
   const pageDescription =
     tab === 'jobs'
       ? t('Track collection requests, storage results and failures.', '查看全站采集状态、入库结果和失败原因。')
@@ -126,13 +129,15 @@ export function SourcesPage({
         ? t('Review request and resource limits, usage and collection permissions.', '分别查看渠道请求与资源额度、用量及 Free/Pro 套餐策略。')
         : tab === 'providers'
           ? t('Manage encrypted upstream provider credentials (Apify, TwitterAPIs, ScrapeBadger) for pull collection.', '集中管理第三方采集服务商凭证（Apify、TwitterAPIs、ScrapeBadger 等），配置后即可用于研究或资讯拉取。')
-          : tab === 'ops'
-            ? t('Supervise all monitor schedules, P80 hydration queues, Rollup cache health, and Feed retention cleanup.', '全局督导智能监测器、P80 自动水合状态、Rollup 聚合缓存与 V2 信息流阅读记录清理。')
-            : domainFilter === 'research'
-            ? t('Register research targets, run a trial and manage the schedules that supply research projects.', '登记研究目标、试运行，管理为研究项目提供数据的定时采集。')
-            : domainFilter === 'feed'
-              ? t('Manage RSS, web feeds and NewsNow channels. Check stored stories and automatic updates.', '管理 RSS、网页信息流和 NewsNow 频道，查看最近入库内容和自动更新状态。')
-              : t('Choose a source to check its health, schedule auto-collection, or jump to its jobs.', '选择一个来源，检查运行状态、管理自动爬取调度或跳转至任务记录。');
+          : tab === 'models'
+            ? t('Manage LLM endpoints, encrypted API keys, and active model IDs for intelligent research reports.', '管理智能报告、语义增强及资讯整理使用的模型服务。')
+            : tab === 'ops'
+              ? t('Supervise all monitor schedules, P80 hydration queues, Rollup cache health, and Feed retention cleanup.', '全局督导智能监测器、P80 自动水合状态、Rollup 聚合缓存与 V2 信息流阅读记录清理。')
+              : domainFilter === 'research'
+              ? t('Register research targets, run a trial and manage the schedules that supply research projects.', '登记研究目标、试运行，管理为研究项目提供数据的定时采集。')
+              : domainFilter === 'feed'
+                ? t('Manage RSS, web feeds and NewsNow channels. Check stored stories and automatic updates.', '管理 RSS、网页信息流和 NewsNow 频道，查看最近入库内容和自动更新状态。')
+                : t('Choose a source to check its health, schedule auto-collection, or jump to its jobs.', '选择一个来源，检查运行状态、管理自动爬取调度或跳转至任务记录。');
   const feedDomain = domainFilter === 'feed';
   const domainView = domainFilter !== 'all';
   const requestedSection = sp.get('section');
@@ -515,6 +520,8 @@ export function SourcesPage({
           </div>}
           <ProviderCredentialsTab canManage={canWrite} />
         </div>
+      ) : tab === 'models' ? (
+        <AiModelServicePanel onNavigate={onNavigate} />
       ) : tab === 'ops' ? (
         <OpsControlView onNavigate={onNavigate} />
       ) : (

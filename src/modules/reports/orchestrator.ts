@@ -27,6 +27,7 @@ import {
   synthesizeExecutiveSummary,
   synthesizeSectionNarrative,
   type LlmCallMetrics,
+  type ReportLlmCredentialResolver,
 } from "./llm";
 import { parseResearchQuery } from "./query-parser";
 import {
@@ -72,6 +73,7 @@ export interface ReportOrchestratorDeps {
   pool: Pool;
   archiveRuntime?: ArchiveRuntimeFacade;
   providers?: ContentProvider[];
+  resolveReportLlm?: ReportLlmCredentialResolver;
   logError?: (err: unknown, msg: string) => void;
 }
 
@@ -592,7 +594,7 @@ export async function executeReportRun(
     }
 
     // ---------------- PHASE 4: Writing (Real LLM chapter synthesis with checkpoints & pure-data fallback) ----------------
-    const llmCfg = readReportLlmConfig();
+    const llmCfg = readReportLlmConfig(await deps.resolveReportLlm?.());
     const skipLlm = Boolean(plan.skipLlm || options?.deliverPureDataOnly);
     const checkpoints: Record<string, ReportNarrative> = {
       ...((runRow.narrative_checkpoint_json as Record<string, ReportNarrative>) ?? {}),

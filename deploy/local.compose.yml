@@ -1,6 +1,7 @@
 # Apply with -f docker-compose.yml -f deploy/local.compose.yml.
 services:
   db:
+    shm_size: ${LOCAL_PG_SHM_SIZE:-512m}
     command:
       - postgres
       - -c
@@ -8,7 +9,19 @@ services:
       - -c
       - work_mem=${LOCAL_PG_WORK_MEM:-16MB}
       - -c
+      - maintenance_work_mem=${LOCAL_PG_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
       - effective_cache_size=${LOCAL_PG_EFFECTIVE_CACHE_SIZE:-4GB}
+      - -c
+      - autovacuum_naptime=20s
+      - -c
+      - autovacuum_vacuum_scale_factor=0.05
+      - -c
+      - autovacuum_analyze_scale_factor=0.02
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
     ports:
       - "127.0.0.1:${LOCAL_POSTGRES_PORT:-55440}:5432"
 
@@ -18,7 +31,7 @@ services:
       ARCHIVE_ANALYSIS_BASE_URL: http://archive:8765
       ARCHIVE_ANALYSIS_SOURCE_ID: ${ARCHIVE_ANALYSIS_SOURCE_ID:-}
       ARCHIVE_ANALYSIS_SERVICE_TOKEN: ${ARCHIVE_SERVICE_TOKEN:?required}
-      ARCHIVE_ANALYSIS_TIMEOUT_MS: ${ARCHIVE_ANALYSIS_TIMEOUT_MS:-65000}
+      ARCHIVE_ANALYSIS_TIMEOUT_MS: ${ARCHIVE_ANALYSIS_TIMEOUT_MS:-130000}
       REPORT_LLM_BASE_URL: ${REPORT_LLM_BASE_URL:-}
       REPORT_LLM_API_KEY: ${REPORT_LLM_API_KEY:-}
       REPORT_LLM_MODEL: ${REPORT_LLM_MODEL:-deepseek-flash}
@@ -35,6 +48,13 @@ services:
         INSTALL_BALANCED: "true"
     init: true
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    tmpfs:
+      - /tmp:rw,size=4g
     environment:
       ARCHIVE_ROOT: /archive
       ARCHIVE_SERVICE_TOKEN: ${ARCHIVE_SERVICE_TOKEN:?required}
@@ -43,11 +63,11 @@ services:
       ANALYTICS_ACCEL_MODE: "off"
       BI_CPU_CORES: ${BI_CPU_CORES:-auto}
       BI_MAX_CONCURRENT_JOBS: ${BI_MAX_CONCURRENT_JOBS:-auto}
-      ARCHIVE_DUCKDB_THREADS: ${ARCHIVE_DUCKDB_THREADS:-4}
-      ARCHIVE_DUCKDB_MEMORY_LIMIT: ${ARCHIVE_DUCKDB_MEMORY_LIMIT:-8GB}
-      ARCHIVE_DUCKDB_TEMP_LIMIT: ${ARCHIVE_DUCKDB_TEMP_LIMIT:-4GB}
-      ARCHIVE_MAX_CONCURRENT_QUERIES: ${ARCHIVE_MAX_CONCURRENT_QUERIES:-3}
-      ARCHIVE_QUERY_TIMEOUT_SECONDS: ${ARCHIVE_QUERY_TIMEOUT_SECONDS:-60}
+      ARCHIVE_DUCKDB_THREADS: ${ARCHIVE_DUCKDB_THREADS:-5}
+      ARCHIVE_DUCKDB_MEMORY_LIMIT: ${ARCHIVE_DUCKDB_MEMORY_LIMIT:-6GB}
+      ARCHIVE_DUCKDB_TEMP_LIMIT: ${ARCHIVE_DUCKDB_TEMP_LIMIT:-3500MB}
+      ARCHIVE_MAX_CONCURRENT_QUERIES: ${ARCHIVE_MAX_CONCURRENT_QUERIES:-2}
+      ARCHIVE_QUERY_TIMEOUT_SECONDS: ${ARCHIVE_QUERY_TIMEOUT_SECONDS:-120}
     volumes:
       - type: bind
         source: ${ARCHIVE_ROOT_HOST:?required}

@@ -17,7 +17,7 @@ import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
 import { assertBrowserExportAllowed } from "../collection/index";
 import { discoverResearchResources } from "./discovery";
 import { renderStandaloneReportHtml } from "./html-export";
-import { probeReportLlm, readReportLlmConfig } from "./llm";
+import { probeReportLlm, readReportLlmConfig, type ReportLlmCredentialResolver } from "./llm";
 import {
   handleReportRunAction,
   startOrReuseReportRun,
@@ -47,14 +47,16 @@ export async function registerReportsRoutes(
     pool: Pool;
     archiveRuntime?: ArchiveRuntimeFacade;
     providers?: ContentProvider[];
+    resolveReportLlm?: ReportLlmCredentialResolver;
   },
 ) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
-  const { pool, archiveRuntime, providers } = deps;
+  const { pool, archiveRuntime, providers, resolveReportLlm } = deps;
   const orchDeps: ReportOrchestratorDeps = {
     pool,
     archiveRuntime,
     providers,
+    resolveReportLlm,
     logError: (err, msg) => app.log.error({ err }, msg),
   };
 
@@ -70,19 +72,22 @@ export async function registerReportsRoutes(
 
   // 2. Module Catalog & LLM readiness status (non-secret)
   api.get("/v1/reports/modules", { config: read }, async () => {
-    const cfg = readReportLlmConfig();
+    const cfg = readReportLlmConfig(await resolveReportLlm?.());
     return {
       modules: REPORT_MODULE_CATALOG,
       llm: {
         configured: cfg.enabled,
         model: cfg.enabled ? cfg.model : null,
+        source: cfg.source,
+        disabled: cfg.source === "disabled",
       },
     };
   });
 
-  api.get("/v1/reports/llm/probe", { config: { auth: { access: "admin", browserOnly: true } } }, async () =>
-    probeReportLlm(),
-  );
+  api.get("/v1/reports/llm/probe", { config: { auth: { access: "admin", browserOnly: true } } }, async () => {
+    const override = await resolveReportLlm?.();
+    return probeReportLlm({ override });
+  });
 
   // 3. Drafts
   api.get("/v1/reports/drafts", { config: read }, async (request) => ({

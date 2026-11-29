@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   Command,
+  Cpu,
   Database,
   ExternalLink,
   FileText,
@@ -388,6 +389,7 @@ export function WorkbenchShell({
       ...(canWrite
         ? [
             { group: t('Navigate', '页面跳转'), label: t('Sources & Collection Jobs', '来源与采集任务'), kbd: 'G S', run: () => navigateAndClose('/sources') },
+            { group: t('Navigate', '页面跳转'), label: t('AI Model Services', 'AI 模型服务'), kbd: 'G L', run: () => navigateAndClose('/sources?tab=models') },
             { group: t('Navigate', '页面跳转'), label: t('Automation & Rollup Ops', '全站监测与水合总控'), kbd: 'G V', run: () => navigateAndClose('/sources?tab=ops') },
           ]
         : []),
@@ -943,8 +945,8 @@ export function WorkbenchShell({
                 <p className="nav-label">{t('Sources & Auto-Schedule', '来源与自动调度')}</p>
                 <button
                   type="button"
-                  className={`nav-item ${route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'ops' && currentDomainParam !== 'feed' ? 'is-active' : ''}`}
-                  aria-current={route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'ops' && currentDomainParam !== 'feed' ? 'page' : undefined}
+                  className={`nav-item ${route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'models' && currentTab !== 'ops' && currentDomainParam !== 'feed' ? 'is-active' : ''}`}
+                  aria-current={route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'models' && currentTab !== 'ops' && currentDomainParam !== 'feed' ? 'page' : undefined}
                   onClick={() => navigateAndClose('/sources?tab=sources&domain=research')}
                 >
                   <Database size={17} className="nav-ic" aria-hidden="true" />
@@ -953,8 +955,8 @@ export function WorkbenchShell({
                 </button>
                 <button
                   type="button"
-                  className={`nav-item ${route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'ops' && currentDomainParam === 'feed' ? 'is-active' : ''}`}
-                  aria-current={route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'ops' && currentDomainParam === 'feed' ? 'page' : undefined}
+                  className={`nav-item ${route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'models' && currentTab !== 'ops' && currentDomainParam === 'feed' ? 'is-active' : ''}`}
+                  aria-current={route === '/sources' && currentTab !== 'budgets' && currentTab !== 'jobs' && currentTab !== 'providers' && currentTab !== 'models' && currentTab !== 'ops' && currentDomainParam === 'feed' ? 'page' : undefined}
                   onClick={() => navigateAndClose('/sources?tab=sources&domain=feed')}
                 >
                   <Globe size={17} className="nav-ic" aria-hidden="true" />
@@ -993,6 +995,15 @@ export function WorkbenchShell({
                 >
                   <Key size={17} className="nav-ic" aria-hidden="true" />
                   <span>{t('Provider API Keys', '第三方采集密钥')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`nav-item ${route === '/sources' && currentTab === 'models' ? 'is-active' : ''}`}
+                  aria-current={route === '/sources' && currentTab === 'models' ? 'page' : undefined}
+                  onClick={() => navigateAndClose('/sources?tab=models')}
+                >
+                  <Cpu size={17} className="nav-ic" aria-hidden="true" />
+                  <span>{t('AI Model Services', 'AI 模型服务')}</span>
                 </button>
                 <button
                   type="button"

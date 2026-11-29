@@ -143,12 +143,20 @@ const AiCredentialProviderParam = Type.Object({
     Type.Literal("artificial_analysis"),
     Type.Literal("ai_llm"),
     Type.Literal("openrouter"),
+    Type.Literal("report_llm"),
   ]),
 }, { additionalProperties: false });
 
 const AiCredentialConfigBody = Type.Object({
   apiUrl: Type.Optional(Type.String({ maxLength: 500 })),
   model: Type.Optional(Type.String({ maxLength: 120 })),
+  preset: Type.Optional(Type.Union([
+    Type.Literal("deepseek"),
+    Type.Literal("openai"),
+    Type.Literal("openrouter"),
+    Type.Literal("custom"),
+  ])),
+  enabled: Type.Optional(Type.Boolean()),
   publicRedistribution: Type.Optional(Type.Boolean()),
 }, { additionalProperties: false });
 
@@ -160,6 +168,7 @@ const AiCredentialPutBody = Type.Object({
 const AiCredentialTestBody = Type.Object({
   apiKey: Type.Optional(Type.String({ maxLength: 512 })),
   apiUrl: Type.Optional(Type.String({ maxLength: 500 })),
+  model: Type.Optional(Type.String({ maxLength: 120 })),
 }, { additionalProperties: false });
 
 const CreateModelBody = Type.Object({

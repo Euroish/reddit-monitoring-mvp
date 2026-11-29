@@ -9,7 +9,7 @@
 | `/projects?view=list`、`/projects?view=resources` | 全部研究、研究资料和所选项目。当前项目页承接概览、数据接入、内容研究、洞察等操作，实际 tab 从 ProjectsPage 读取。 |
 | `/explore`、`/content`、`/workspace` | 探索覆盖数据源和研究范围、进度、图表、证据和快照。内容页支持权限内检索和导出；工作区提供已保存资料。 |
 | `/app/feed` | 完整资讯与社媒入口，按频道、平台和已有范围切换，支持在抽屉中原位阅读。 |
-| `/sources`、`/admin/queue`、`/settings` | 来源、配额、监测、AI 运维与个人设置。菜单随用户角色显示，操作由服务器校验授权。 |
+| `/sources`、`/admin/queue`、`/settings` | 来源、配额、AI 模型服务（`/sources?tab=models`）、监测、AI 运维与个人设置。菜单随用户角色显示，操作由服务器校验授权。 |
 
 访客可浏览公共入口和开放数据。成员登录后进入研究、报告和探索，既有批次、报告与归档以所有权、共享设置和来源权限为准。管理员和 Owner 管理相应资源，敏感操作需要 MFA。
 

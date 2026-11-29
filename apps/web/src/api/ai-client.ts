@@ -184,19 +184,43 @@ export interface AiRegistrySourceItem {
   lastError: string | null;
 }
 
+export type AiCredentialProviderName = 'artificial_analysis' | 'ai_llm' | 'openrouter' | 'report_llm';
+export type ReportLlmPreset = 'deepseek' | 'openai' | 'openrouter' | 'custom';
+
 export interface AiCredentialStatusItem {
-  provider: 'artificial_analysis' | 'ai_llm' | 'openrouter';
+  provider: AiCredentialProviderName;
   configured: boolean;
-  source: 'database' | 'env' | 'none';
+  source: 'database' | 'env' | 'disabled' | 'none';
+  enabled: boolean;
+  hasStoredKey?: boolean;
+  envConfigured?: boolean;
+  envConfig?: {
+    apiUrl?: string;
+    model?: string;
+    keyHint?: string;
+  };
   keyHint: string;
   config: {
     apiUrl?: string;
     model?: string;
+    preset?: ReportLlmPreset;
+    enabled?: boolean;
     publicRedistribution?: boolean;
   };
   revision: number;
   updatedByEmail: string | null;
   updatedAt: string | null;
+}
+
+export interface ReportLlmProbeResponse {
+  configured: boolean;
+  reachable: boolean;
+  source: 'database' | 'env' | 'disabled' | 'none';
+  model: string;
+  baseUrlHost: string;
+  latencyMs: number;
+  jsonVerified?: boolean;
+  error?: string;
 }
 
 export interface AiAdminEventItem {
@@ -371,25 +395,38 @@ export const aiApi = {
     }),
   listCredentials: () => aiFetch<{ items: AiCredentialStatusItem[] }>('/v1/admin/ai/credentials'),
   saveCredential: (
-    provider: 'artificial_analysis' | 'ai_llm' | 'openrouter',
-    body: { apiKey?: string; config?: { apiUrl?: string; model?: string; publicRedistribution?: boolean } },
+    provider: AiCredentialProviderName,
+    body: {
+      apiKey?: string;
+      config?: {
+        apiUrl?: string;
+        model?: string;
+        preset?: ReportLlmPreset;
+        enabled?: boolean;
+        publicRedistribution?: boolean;
+      };
+    },
   ) =>
     aiFetch<AiCredentialStatusItem>(`/v1/admin/ai/credentials/${encodeURIComponent(provider)}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
-  deleteCredential: (provider: 'artificial_analysis' | 'ai_llm' | 'openrouter') =>
+  deleteCredential: (provider: AiCredentialProviderName) =>
     aiFetch<{ deleted: boolean }>(`/v1/admin/ai/credentials/${encodeURIComponent(provider)}`, {
       method: 'DELETE',
     }),
   testCredential: (
-    provider: 'artificial_analysis' | 'ai_llm' | 'openrouter',
-    body: { apiKey?: string; apiUrl?: string } = {},
+    provider: AiCredentialProviderName,
+    body: { apiKey?: string; apiUrl?: string; model?: string } = {},
   ) =>
-    aiFetch<{ ok: boolean; status: number; message: string }>(`/v1/admin/ai/credentials/${encodeURIComponent(provider)}/test`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    aiFetch<{ ok: boolean; status: number; message: string; latencyMs?: number; model?: string; jsonVerified?: boolean }>(
+      `/v1/admin/ai/credentials/${encodeURIComponent(provider)}/test`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+  probeReportLlm: () => aiFetch<ReportLlmProbeResponse>('/v1/reports/llm/probe'),
   listSyncRuns: () => aiFetch<{ items: AiSyncRun[] }>('/v1/admin/ai/sync-runs'),
   listSourceBindings: () => aiFetch<{ items: AiSourceBinding[] }>('/v1/admin/ai/vendor-sources'),
   saveSourceBinding: (body: AiSourceBinding) =>
@@ -562,22 +599,37 @@ export function useAiAdminMutations() {
         provider,
         body,
       }: {
-        provider: 'artificial_analysis' | 'ai_llm' | 'openrouter';
-        body: { apiKey?: string; config?: { apiUrl?: string; model?: string; publicRedistribution?: boolean } };
+        provider: AiCredentialProviderName;
+        body: {
+          apiKey?: string;
+          config?: {
+            apiUrl?: string;
+            model?: string;
+            preset?: ReportLlmPreset;
+            enabled?: boolean;
+            publicRedistribution?: boolean;
+          };
+        };
       }) => aiApi.saveCredential(provider, body),
-      onSuccess: invalidate,
+      onSuccess: () => {
+        invalidate();
+        void qc.invalidateQueries({ queryKey: ['reports', 'modules'] });
+      },
     }),
     deleteCredential: useMutation({
-      mutationFn: (provider: 'artificial_analysis' | 'ai_llm' | 'openrouter') => aiApi.deleteCredential(provider),
-      onSuccess: invalidate,
+      mutationFn: (provider: AiCredentialProviderName) => aiApi.deleteCredential(provider),
+      onSuccess: () => {
+        invalidate();
+        void qc.invalidateQueries({ queryKey: ['reports', 'modules'] });
+      },
     }),
     testCredential: useMutation({
       mutationFn: ({
         provider,
         body,
       }: {
-        provider: 'artificial_analysis' | 'ai_llm' | 'openrouter';
-        body?: { apiKey?: string; apiUrl?: string };
+        provider: AiCredentialProviderName;
+        body?: { apiKey?: string; apiUrl?: string; model?: string };
       }) => aiApi.testCredential(provider, body),
     }),
     rollback: useMutation({

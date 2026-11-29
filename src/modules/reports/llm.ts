@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { lookup, Resolver } from "node:dns/promises";
 import type { ReportTemplateType } from "../../../packages/contracts/src/reports";
+import { httpsUrl, isPublicIp } from "../../connectors/web/http";
 import type {
   ReportEvidenceItem,
   ReportFinding,
@@ -8,8 +10,21 @@ import type {
   ReportSectionData,
 } from "./types";
 
+export type ReportLlmConfigSource = "database" | "env" | "disabled" | "none";
+
+export interface ReportLlmCredentialOverride {
+  source: ReportLlmConfigSource;
+  enabled: boolean;
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+}
+
+export type ReportLlmCredentialResolver = () => Promise<ReportLlmCredentialOverride | null>;
+
 export interface ReportLlmConfig {
   enabled: boolean;
+  source: ReportLlmConfigSource;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -36,9 +51,11 @@ export interface LlmCallMetrics {
 export interface ReportLlmProbeResult {
   configured: boolean;
   reachable: boolean;
+  source: ReportLlmConfigSource;
   model: string;
   baseUrlHost: string;
   latencyMs: number;
+  jsonVerified?: boolean;
   error?: string;
 }
 
@@ -58,45 +75,132 @@ export function getDailyLlmTokensUsed(): number {
   return dailyTokensUsed;
 }
 
-export function readReportLlmConfig(): ReportLlmConfig {
-  const env = process.env;
-  const rawBase = (env.REPORT_LLM_BASE_URL ?? env.AI_LLM_API_URL ?? "").trim().replace(/\/+$/, "");
-  const apiKey = (env.REPORT_LLM_API_KEY ?? env.AI_LLM_API_KEY ?? "").trim();
-  const model = (env.REPORT_LLM_MODEL ?? env.AI_LLM_MODEL ?? "deepseek-flash").trim();
+function isAllowedLlmBaseUrl(rawBase: string, allowLoopbackHttp: boolean): boolean {
+  if (!rawBase) return false;
+  if (httpsUrl(rawBase)) return true;
+  if (!allowLoopbackHttp) return false;
+  try {
+    const parsed = new URL(rawBase);
+    return parsed.protocol === "http:" && ["127.0.0.1", "localhost", "::1"].includes(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function resolveEnvTuple(env: NodeJS.ProcessEnv): { baseUrl: string; apiKey: string; model: string } | null {
+  const primaryBase = (env.REPORT_LLM_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const primaryKey = (env.REPORT_LLM_API_KEY ?? "").trim();
+  const primaryModel = (env.REPORT_LLM_MODEL ?? "").trim() || "deepseek-flash";
+  if (primaryBase || primaryKey) {
+    if (!primaryBase || !primaryKey) return null;
+    return { baseUrl: primaryBase, apiKey: primaryKey, model: primaryModel };
+  }
+  const legacyBase = (env.AI_LLM_API_URL ?? "").trim().replace(/\/+$/, "");
+  const legacyKey = (env.AI_LLM_API_KEY ?? "").trim();
+  const legacyModel = (env.AI_LLM_MODEL ?? "").trim() || "deepseek-flash";
+  if (legacyBase && legacyKey) {
+    return { baseUrl: legacyBase, apiKey: legacyKey, model: legacyModel };
+  }
+  return null;
+}
+
+export function readReportLlmConfig(
+  override?: ReportLlmCredentialOverride | null,
+  env: NodeJS.ProcessEnv = process.env,
+): ReportLlmConfig {
   const timeoutMs = Math.max(5_000, Math.min(180_000, Number(env.REPORT_LLM_TIMEOUT_MS) || 60_000));
   const maxConcurrency = Math.max(1, Math.min(8, Number(env.REPORT_LLM_MAX_CONCURRENCY) || 4));
   const maxInputChars = Math.max(4_000, Math.min(32_000, Number(env.REPORT_LLM_MAX_INPUT_CHARS) || 16_000));
   const maxOutputTokens = Math.max(1_000, Math.min(8_192, Number(env.REPORT_LLM_MAX_OUTPUT_TOKENS) || 6_144));
   const maxDailyTokens = Math.max(10_000, Number(env.REPORT_LLM_MAX_DAILY_TOKENS) || 800_000);
+  const budgets = { timeoutMs, maxConcurrency, maxInputChars, maxOutputTokens, maxDailyTokens };
 
-  let validUrl = false;
-  if (rawBase) {
-    try {
-      const parsed = new URL(rawBase);
-      const isLoopback = ["127.0.0.1", "localhost", "::1"].includes(parsed.hostname);
-      validUrl = parsed.protocol === "https:" || (parsed.protocol === "http:" && isLoopback);
-    } catch {
-      validUrl = false;
-    }
+  if (override?.source === "disabled") {
+    return {
+      enabled: false,
+      source: "disabled",
+      baseUrl: (override.baseUrl ?? "").trim().replace(/\/+$/, ""),
+      apiKey: "",
+      model: (override.model ?? "").trim(),
+      ...budgets,
+    };
+  }
+
+  if (override?.source === "database") {
+    const dbBase = (override.baseUrl ?? "").trim().replace(/\/+$/, "");
+    const dbKey = (override.apiKey ?? "").trim();
+    const dbModel = (override.model ?? "").trim();
+    const validDb = Boolean(override.enabled && dbKey && dbModel && isAllowedLlmBaseUrl(dbBase, false));
+    return {
+      enabled: validDb,
+      source: validDb ? "database" : "none",
+      baseUrl: dbBase,
+      apiKey: validDb ? dbKey : "",
+      model: dbModel,
+      ...budgets,
+    };
+  }
+
+  const fromEnv = resolveEnvTuple(env);
+  if (fromEnv && isAllowedLlmBaseUrl(fromEnv.baseUrl, true)) {
+    return {
+      enabled: true,
+      source: "env",
+      baseUrl: fromEnv.baseUrl,
+      apiKey: fromEnv.apiKey,
+      model: fromEnv.model,
+      ...budgets,
+    };
   }
 
   return {
-    enabled: Boolean(validUrl && apiKey),
-    baseUrl: rawBase,
-    apiKey,
-    model,
-    timeoutMs,
-    maxConcurrency,
-    maxInputChars,
-    maxOutputTokens,
-    maxDailyTokens,
+    enabled: false,
+    source: "none",
+    baseUrl: "",
+    apiKey: "",
+    model: "",
+    ...budgets,
   };
 }
 
+async function assertSafeLlmTarget(rawUrl: string, allowLoopbackHttp: boolean, verifyDns: boolean): Promise<void> {
+  const parsedHttps = httpsUrl(rawUrl);
+  if (!parsedHttps) {
+    if (allowLoopbackHttp) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === "http:" && ["127.0.0.1", "localhost", "::1"].includes(parsed.hostname)) {
+          return;
+        }
+      } catch {
+        // fall through to error
+      }
+    }
+    throw new Error("llm_unsafe_endpoint_url");
+  }
+  if (!verifyDns) return;
+  const resolver = new Resolver();
+  let addresses = (await Promise.allSettled([
+    resolver.resolve4(parsedHttps.hostname),
+    resolver.resolve6(parsedHttps.hostname),
+  ])).flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+  if (!addresses.length) {
+    try {
+      const looked = await lookup(parsedHttps.hostname, { all: true });
+      addresses = looked.map((item) => item.address);
+    } catch {
+      addresses = [];
+    }
+  }
+  if (!addresses.length) throw new Error("llm_dns_lookup_failed");
+  if (!addresses.every(isPublicIp)) throw new Error("llm_ssrf_blocked_private_ip");
+}
+
 function buildChatCompletionsUrl(baseUrl: string): string {
-  if (/\/chat\/completions$/i.test(baseUrl)) return baseUrl;
-  if (/\/v1$/i.test(baseUrl)) return `${baseUrl}/chat/completions`;
-  return `${baseUrl}/chat/completions`;
+  const clean = baseUrl.replace(/\/+$/, "");
+  if (/\/chat\/completions$/i.test(clean)) return clean;
+  if (/\/v1$/i.test(clean)) return `${clean}/chat/completions`;
+  return `${clean}/chat/completions`;
 }
 
 const SHARED_SYSTEM_PROMPT = [
@@ -286,6 +390,7 @@ async function callOpenAiCompatibleJson(
   config: ReportLlmConfig,
   messages: Array<{ role: "system" | "user"; content: string }>,
   fetcher: typeof fetch = fetch,
+  callOpts?: { maxTokens?: number; temperature?: number; maxAttempts?: number; timeoutMs?: number },
 ): Promise<{
   requestId: string | null;
   model: string;
@@ -300,7 +405,11 @@ async function callOpenAiCompatibleJson(
     throw new Error("llm_daily_budget_exceeded");
   }
   const url = buildChatCompletionsUrl(config.baseUrl);
-  const maxAttempts = 3;
+  await assertSafeLlmTarget(url, config.source === "env", fetcher === fetch);
+  const maxAttempts = callOpts?.maxAttempts ?? 3;
+  const maxTokens = callOpts?.maxTokens ?? config.maxOutputTokens;
+  const temperature = callOpts?.temperature ?? 0.2;
+  const timeoutMs = callOpts?.timeoutMs ?? config.timeoutMs;
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -309,15 +418,15 @@ async function callOpenAiCompatibleJson(
       const res = await fetcher(url, {
         method: "POST",
         redirect: "error",
-        signal: AbortSignal.timeout(config.timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${config.apiKey}`,
         },
         body: JSON.stringify({
           model: config.model,
-          temperature: 0.2,
-          max_tokens: config.maxOutputTokens,
+          temperature,
+          max_tokens: maxTokens,
           response_format: { type: "json_object" },
           messages,
         }),
@@ -361,7 +470,7 @@ async function callOpenAiCompatibleJson(
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
-      if (/llm_http_40[0134]|llm_daily_budget_exceeded/.test(msg) || attempt >= maxAttempts) {
+      if (/llm_http_40[0134]|llm_daily_budget_exceeded|llm_unsafe_endpoint_url|llm_ssrf_blocked_private_ip/.test(msg) || attempt >= maxAttempts) {
         throw err;
       }
       await new Promise((r) => setTimeout(r, 700 * attempt));
@@ -725,8 +834,11 @@ export async function synthesizeExecutiveSummary(params: {
   return { summaryNarrative, actionsNarrative, calls };
 }
 
-export async function probeReportLlm(): Promise<ReportLlmProbeResult> {
-  const cfg = readReportLlmConfig();
+export async function probeReportLlm(options?: {
+  override?: ReportLlmCredentialOverride | null;
+  fetcher?: typeof fetch;
+}): Promise<ReportLlmProbeResult> {
+  const cfg = readReportLlmConfig(options?.override);
   let host = "";
   try {
     host = cfg.baseUrl ? new URL(cfg.baseUrl).host : "";
@@ -734,22 +846,62 @@ export async function probeReportLlm(): Promise<ReportLlmProbeResult> {
     host = "";
   }
   if (!cfg.enabled) {
-    return { configured: false, reachable: false, model: cfg.model, baseUrlHost: host, latencyMs: 0, error: "REPORT_LLM_BASE_URL or REPORT_LLM_API_KEY missing" };
+    return {
+      configured: false,
+      reachable: false,
+      source: cfg.source,
+      model: cfg.model,
+      baseUrlHost: host,
+      latencyMs: 0,
+      jsonVerified: false,
+      error: cfg.source === "disabled"
+        ? "Report LLM service is disabled by administrator"
+        : "Report LLM is not configured (running in pure-data mode)",
+    };
   }
   const t0 = Date.now();
   try {
-    await callOpenAiCompatibleJson(cfg, [
-      { role: "system", content: 'Return JSON: {"ok":true}' },
-      { role: "user", content: "ping" },
-    ]);
-    return { configured: true, reachable: true, model: cfg.model, baseUrlHost: host, latencyMs: Date.now() - t0 };
+    const resp = await callOpenAiCompatibleJson(
+      cfg,
+      [
+        { role: "system", content: 'Return a minimal JSON object: {"ok":true}' },
+        { role: "user", content: "ping" },
+      ],
+      options?.fetcher ?? fetch,
+      { maxTokens: 128, temperature: 0, maxAttempts: 1, timeoutMs: Math.min(cfg.timeoutMs, 15_000) },
+    );
+    const parsed = parseJsonStrict(resp.content);
+    const jsonVerified = Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
+    if (!jsonVerified) {
+      return {
+        configured: true,
+        reachable: false,
+        source: cfg.source,
+        model: resp.model || cfg.model,
+        baseUrlHost: host,
+        latencyMs: Date.now() - t0,
+        jsonVerified: false,
+        error: "Model responded but did not return a valid JSON object",
+      };
+    }
+    return {
+      configured: true,
+      reachable: true,
+      source: cfg.source,
+      model: resp.model || cfg.model,
+      baseUrlHost: host,
+      latencyMs: Date.now() - t0,
+      jsonVerified: true,
+    };
   } catch (err) {
     return {
       configured: true,
       reachable: false,
+      source: cfg.source,
       model: cfg.model,
       baseUrlHost: host,
       latencyMs: Date.now() - t0,
+      jsonVerified: false,
       error: err instanceof Error ? err.message : "probe_failed",
     };
   }

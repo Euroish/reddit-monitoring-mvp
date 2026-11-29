@@ -9,7 +9,7 @@ import { formatApiError, isMfaRequiredError } from '../../api/hooks';
 import { useI18n } from '../../i18n/translations';
 import { InlineMfaStepUp } from '../InlineMfaStepUp';
 
-const PROVIDER_LABELS: Record<AiCredentialStatusItem['provider'], { title: string; descEn: string; descZh: string }> = {
+const PROVIDER_LABELS: Partial<Record<AiCredentialStatusItem['provider'], { title: string; descEn: string; descZh: string }>> = {
   artificial_analysis: {
     title: 'Artificial Analysis',
     descEn: 'Benchmark rankings API key and optional public redistribution flag.',
@@ -96,8 +96,9 @@ export function AiCredentialsPanel() {
           />
         )}
         <div style={{ display: 'grid', gap: 10 }}>
-          {(credsQ.data?.items ?? []).map((item) => {
+          {(credsQ.data?.items ?? []).filter((item) => item.provider !== 'report_llm').map((item) => {
             const meta = PROVIDER_LABELS[item.provider];
+            if (!meta) return null;
             const isEditing = editingProvider === item.provider;
             return (
               <div key={item.provider} style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line)', display: 'grid', gap: 8 }}>

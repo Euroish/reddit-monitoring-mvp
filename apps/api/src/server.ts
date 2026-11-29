@@ -130,6 +130,17 @@ export async function main() {
       pool: workerPool,
       archiveRuntime,
       providers,
+      resolveReportLlm: async () => {
+        await aiVault.ensureLoaded();
+        const resolved = aiVault.resolve("report_llm");
+        return {
+          source: resolved.source,
+          enabled: resolved.enabled,
+          baseUrl: resolved.config.apiUrl,
+          apiKey: resolved.apiKey,
+          model: resolved.config.model,
+        };
+      },
       logError: (err, msg) => app.log.error({ err }, msg),
     });
     const sessionCleanup = setInterval(() => {
